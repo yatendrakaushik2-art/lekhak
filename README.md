@@ -65,6 +65,7 @@ To release: raise `APP_VERSION` and `APP_DATE` in `index.html`, set `CACHE` in `
 
 ## Changelog
 
+- **v1.5** (6 Dec 2026): Cleanup applies spoken dictation commands (full stop, new paragraph, bold, underlined, brackets, slash), uses letter-by-letter spellings, keeps only self-corrected words, restores full names, flags fewer correct words, and marks contradicting negations (e.g. incompatible vs compatible) as `[check: ...]`.
 - **v1.4** (6 Dec 2026): Version label in the header. Fixed the model downloading again on every start: files now live in Cache Storage instead of parakeet.js's IndexedDB cache, which could not hold the 1.2 GB encoder; the service worker no longer deletes the model cache; old IndexedDB copy removed once.
 - **v1.3** (6 Dec 2026): Cleanup moved from Haiku to Sonnet 5.5; it fixes clear medical sound-alikes (marked `[was: ...]`) and flags unusual doses instead of leaving obvious errors as `[?]`.
 - **v1.2** (6 Dec 2026): Parakeet Ultra is now the only model. Removed Whisper Large v3 Turbo, Whisper Large v3 and Parakeet v2, the language picker, and (one time, on first open) every saved file and setting of those models.
