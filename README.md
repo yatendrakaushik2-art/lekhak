@@ -22,7 +22,7 @@ Language: English (plus 24 European languages). **No Hindi**: the odd Hindi word
 - Transcribe audio or video files offline after the first model download
 - Long files are processed in 5 minute slices with progress and a Stop button that keeps partial text
 - Copy, download as .txt, or save transcripts inside the app
-- Optional cleanup, summary or study notes through the Claude API (needs internet and your own API key)
+- Optional cleanup, summary or study notes through the Claude API (Sonnet 5.5; needs internet and your own API key). Cleanup fixes sound-alike medical terms and marks each fix as `[was: ...]`, never changes numbers or doses, and flags unusual doses as `[check dose: ...]`
 
 ## Files
 
@@ -57,5 +57,6 @@ Settings > Pages > Deploy from branch > `main` / root. Open the Pages link in Ch
 
 ## Changelog
 
+- 2026-12-06: Cleanup moved from Haiku to Sonnet 5.5; it now fixes clear medical sound-alikes (marked `[was: ...]`) and flags unusual doses instead of leaving obvious errors as `[?]`.
 - 2026-12-06: Parakeet Ultra is now the only model. Removed Whisper Large v3 Turbo, Whisper Large v3 and Parakeet v2, the language picker, and (one time, on first open) every saved file and setting of those models.
 - Earlier: removed tiny/base/small Whisper; moved the model to a Web Worker; auto-retry downloads; screen wake lock; persistent storage.

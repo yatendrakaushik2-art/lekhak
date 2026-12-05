@@ -239,7 +239,7 @@ renderHist();
 
 // Claude cleanup
 const PROMPTS = {
-  clean: "This is a speech-recognition transcript of medical dictation (accented speech, mishearings, some parts may be missing). Fix punctuation, capitalisation and clear mishearings of medical terms, drug names and anatomy. Rules: (1) Do not invent, merge or reorder content, and never add findings, headings or words that are not in the text. (2) If a word, number or dose is unclear or you are not sure of the correction, keep the original wording and put [?] right after it. (3) Never change a number or dose unless it is clearly a mishearing of another number in the same text. (4) Where a sentence looks cut off or something obvious seems missing, write [missing?] at that spot. (5) Keep the speaker's section order. Output only the corrected transcript.",
+  clean: "This is a speech-recognition transcript of a doctor's medical dictation (accented speech, so many words are misheard as similar-sounding words). Produce the corrected note. Rules: (1) Fix punctuation, capitalisation, spelling and section headings the speaker said (History, Physical examination, Assessment, Plan, etc.). (2) Use the clinical context to fix sound-alike mishearings of medical terms, anatomy, exam findings and drug names (e.g. 'atrial fib relation' is 'atrial fibrillation'; 'lay six 40 mg' is 'Lasix 40 mg'; 'mitral regurgitation' heard as 'metal regurgitation'). Mark every such fix right after the word as [was: original words], so the doctor can check it. Plain spelling fixes (dysnea to dyspnea) need no mark. (3) If you cannot tell what was meant, keep the original words and put [?] after them. (4) Never change any number or dose. If a dose is outside the usual adult range for that drug, keep it and add [check dose: usual X]. (5) Do not invent, merge or reorder content, and never add findings that are not in the text. Drop filler words (uh, um, period, comma, number) only when they are clearly spoken punctuation or hesitation. (6) Where something looks cut off, write [missing?]. Output only the corrected note.",
   summary: "First give the corrected transcript (punctuation, spelling, medical terms fixed, nothing added or removed), then a heading 'Summary' with 5-8 short bullet points.",
   notes: "Turn this transcript into concise structured study notes with headings and bullet points. Use correct medical terminology. Do not invent facts that are not in the transcript."
 };
@@ -253,7 +253,7 @@ $("claude").onclick = async () => {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method:"POST",
       headers:{ "content-type":"application/json", "x-api-key":key, "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true" },
-      body: JSON.stringify({ model:"claude-haiku-5-5", max_tokens:8000, system:PROMPTS[$("task").value], messages:[{role:"user",content:text}] })
+      body: JSON.stringify({ model:"claude-sonnet-5-5", max_tokens:8000, system:PROMPTS[$("task").value], messages:[{role:"user",content:text}] })
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error?.message || r.status);
