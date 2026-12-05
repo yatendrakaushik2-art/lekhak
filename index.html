@@ -51,10 +51,6 @@ small{color:var(--mute)}
     <option value="english">English</option>
     <option value="hindi">Hindi</option>
   </select>
-  <select id="qual" hidden>
-    <option value="high" selected>High (full precision, bigger download, slower)</option>
-    <option value="fast">Fast (compressed, may drop words)</option>
-  </select>
   <label for="file">Audio file</label>
   <input type="file" id="file" accept="audio/*,video/*">
   <div class="row"><button id="go">Transcribe</button><button id="stop" class="alt" disabled>Stop</button></div>
@@ -88,17 +84,10 @@ small{color:var(--mute)}
 <div class="card"><b>Saved transcripts</b><div id="hist"></div></div>
 </main>
 
-<script type="importmap">
-{ "imports": { "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.webgpu.bundle.min.mjs" } }
-</script>
 <script type="module">
-import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1";
-env.allowLocalModels = false;
-env.useBrowserCache = true;
-
 const $ = id => document.getElementById(id);
 const ls = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}} };
-let asr = null, loadedModel = null, stopFlag = false;
+let stopFlag = false, busy = false;
 
 // settings
 $("key").value = ls.get("key","");
@@ -106,8 +95,6 @@ $("key").onchange = () => ls.set("key", $("key").value.trim());
 $("model").value = ls.get("model", $("model").value);
 if (!$("model").value) $("model").selectedIndex = 0;
 $("lang").value = ls.get("lang","english");
-$("qual").value = ls.get("qual","high");
-$("qual").onchange = () => { ls.set("qual", $("qual").value); asr = null; };
 $("model").onchange = () => ls.set("model", $("model").value);
 $("lang").onchange = () => ls.set("lang", $("lang").value);
 
@@ -137,72 +124,48 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 function status(t){ $("status").textContent = t; }
 function prog(p){ $("prog").style.width = Math.round(p*100)+"%"; }
 
-async function getModel(id){
-  if (asr && loadedModel === id + $("qual").value) return asr;
-  asr = null;
-  if (id.startsWith("parakeet:")) return await getParakeet(id.slice(9));
-  const device = navigator.gpu ? "webgpu" : "wasm";
-  const hi = $("qual").value === "high";
-  status("Loading model (" + device + "). First time downloads it...");
-  const files = {};
-  const big = id.includes("turbo");
-  const full = id === "Xenova/whisper-large-v3";
-  if ((big || full) && device !== "webgpu") throw new Error("The large models need WebGPU. Use Small instead.");
-  const opts = {
-    // Full large-v3 only ships a compressed (int8) decoder, which runs on the CPU side; the heavy encoder uses the GPU.
-    device: full ? { encoder_model:"webgpu", decoder_model_merged:"wasm" } : device,
-    dtype: full
-      ? { encoder_model:"fp32", decoder_model_merged:"q8" }
-      : big
-      ? { encoder_model:"fp16", decoder_model_merged:"fp16" }
-      : device === "webgpu"
-        ? { encoder_model:"fp32", decoder_model_merged: hi ? "fp32" : "q4" }
-        : (hi ? "fp32" : "q8"),
-    progress_callback: d => {
-      if (d.status === "progress" && d.file) { files[d.file] = d.progress; const v = Object.values(files); prog(v.reduce((a,b)=>a+b,0)/v.length/100); status("Downloading model " + Math.round(d.progress) + "%"); }
-    }
-  };
-  try { asr = await pipeline("automatic-speech-recognition", id, opts); }
-  catch(e){
-    if (full) throw e;
-    if (big) {
-      status("fp16 failed, trying 4-bit decoder...");
-      asr = await pipeline("automatic-speech-recognition", id, { device:"webgpu", dtype:{ encoder_model:"fp32", decoder_model_merged:"q4" }, progress_callback: opts.progress_callback });
-    } else if (device === "webgpu") { status("GPU failed, using CPU..."); asr = await pipeline("automatic-speech-recognition", id, { device:"wasm", dtype: hi ? "fp32" : "q8" }); }
-    else throw e;
-  }
-  loadedModel = id + $("qual").value; prog(0);
-  return asr;
-}
+// Ask the browser not to evict the saved model when storage runs low.
+try { navigator.storage?.persist?.().catch(()=>{}); } catch {}
 
-// Parakeet engine (NVIDIA, via the community parakeet.js library). Experimental.
-async function getParakeet(key){
-  if (!navigator.gpu) throw new Error("Parakeet needs WebGPU. Use a Whisper model instead.");
-  status("Loading Parakeet. The first time it downloads about 2.5 GB, no percentage is shown, please wait...");
-  const lib = await import("https://cdn.jsdelivr.net/npm/parakeet.js/+esm");
-  const model = await lib.fromHub(key, { backend:"webgpu", encoderQuant:"fp32", decoderQuant:"int8", preprocessorBackend:"js" });
-  asr = {
-    parakeet: true,
-    async run(pcm){
-      if (model.transcribeLongAudio) {
-        const r = await model.transcribeLongAudio(pcm, 16000, { returnTimestamps:true });
-        return { text: r.text ?? r.utterance_text ?? "" };
-      }
-      const r = await model.transcribe(pcm, 16000, {});
-      return { text: r.utterance_text ?? r.text ?? "" };
-    }
+// Keep the screen on while working: Android pauses downloads and transcription when the screen sleeps.
+let wl = null;
+async function awake(on){
+  try {
+    if (on && navigator.wakeLock) wl = await navigator.wakeLock.request("screen");
+    else if (!on && wl) { await wl.release(); wl = null; }
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (busy && document.visibilityState === "visible") awake(true); });
+
+// The model lives in a worker so the page never freezes.
+let worker = null, pending = null;
+function getWorker(){
+  if (worker) return worker;
+  worker = new Worker("worker.js", { type:"module" });
+  worker.onmessage = e => {
+    const m = e.data;
+    if (m.type === "status") status(m.text);
+    else if (m.type === "progress") { prog(m.p); status(m.text); }
+    else if (m.type === "done") { const p = pending; pending = null; p?.resolve(m); }
+    else if (m.type === "error") { const p = pending; pending = null; p?.reject(new Error(m.message)); }
   };
-  loadedModel = "parakeet:" + key + $("qual").value; prog(0);
-  return asr;
+  worker.onerror = e => {
+    const p = pending; pending = null; worker = null;
+    p?.reject(new Error(e.message || "The transcription engine could not start. Check the internet and reload."));
+  };
+  return worker;
+}
+function call(msg, transfer){
+  return new Promise((resolve, reject) => { pending = { resolve, reject }; getWorker().postMessage(msg, transfer || []); });
 }
 
 async function decode(file){
   const buf = await file.arrayBuffer();
   const ctx = new (window.AudioContext||window.webkitAudioContext)({ sampleRate:16000 });
-  const audio = await ctx.decodeAudioData(buf);
-  ctx.close();
+  let audio;
+  try { audio = await ctx.decodeAudioData(buf); } finally { ctx.close(); }
   let out;
-  if (audio.numberOfChannels === 1) out = Float32Array.from(audio.getChannelData(0));
+  if (audio.numberOfChannels === 1) out = audio.getChannelData(0).slice();
   else {
     const a = audio.getChannelData(0), b = audio.getChannelData(1);
     out = new Float32Array(a.length);
@@ -218,28 +181,30 @@ const SEG = 16000 * 300; // 5 minute slices
 $("go").onclick = async () => {
   const f = $("file").files[0];
   if (!f) { status("Pick an audio file first."); return; }
-  stopFlag = false; $("go").disabled = true; $("stop").disabled = false; $("out").value = "";
+  if (busy) return;
+  busy = true; stopFlag = false; $("go").disabled = true; $("stop").disabled = false; $("out").value = "";
+  awake(true);
   try {
     const id = $("model").value;
-    const m = await getModel(id);
-    status("Reading audio...");
+    status("Loading model. The first time it has to download...");
+    const loaded = await call({ type:"load", id, cfg: ls.get("cfg:"+id, 0) });
+    ls.set("cfg:"+id, loaded.cfg);
+    prog(0); status("Reading audio...");
     const pcm = await decode(f);
+    if (!pcm.length) throw new Error("This file has no audio.");
     const segs = Math.ceil(pcm.length / SEG);
-    const multi = !id.endsWith(".en");
     for (let s=0; s<segs && !stopFlag; s++) {
       status("Transcribing part " + (s+1) + " of " + segs + "...");
-      const part = pcm.subarray(s*SEG, Math.min(pcm.length,(s+1)*SEG));
-      // Shorter overlapping windows and timestamp mode make Whisper skip less speech.
-      const o = { chunk_length_s:20, stride_length_s:6, return_timestamps:true, no_repeat_ngram_size:5 };
-      if (multi) { o.language = $("lang").value; o.task = "transcribe"; }
-      const r = m.parakeet ? await m.run(part) : await m(part, o);
+      const part = pcm.slice(s*SEG, Math.min(pcm.length,(s+1)*SEG));
+      const r = await call({ type:"run", pcm: part, opts:{ language: $("lang").value } }, [part.buffer]);
       // Safety net: collapse a word stuck in a loop ("respiratory, respiratory, ...") to a single mention.
       const clean = r.text.trim().replace(/\b([\w'-]+)(?:[,.\s]+\1\b){2,}/gi, "$1");
-      $("out").value += (s ? " " : "") + clean;
+      $("out").value += (s && clean ? " " : "") + clean;
       prog((s+1)/segs);
     }
     status(stopFlag ? "Stopped. Partial text kept." : "Done.");
   } catch(e){ status("Error: " + (e.message||e)); }
+  busy = false; awake(false);
   $("go").disabled = false; $("stop").disabled = true;
 };
 $("stop").onclick = () => { stopFlag = true; status("Stopping after this part..."); };

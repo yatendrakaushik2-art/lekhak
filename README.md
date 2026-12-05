@@ -15,6 +15,7 @@ Offline audio-to-text web app (PWA) for Android. Whisper runs fully on the phone
 | File | Purpose |
 |---|---|
 | `index.html` | UI and all app logic (module script) |
+| `worker.js` | Web Worker: loads the model and transcribes off the main thread, retries dropped downloads |
 | `sw.js` | Service worker: caches app shell and the Transformers.js library |
 | `manifest.webmanifest` | Makes the app installable |
 | `icon.svg` | App icon |
@@ -45,3 +46,5 @@ Settings > Pages > Deploy from branch > `main` / root. Open the Pages link in Ch
 ## Changelog
 
 - Removed the tiny, base and small models (and their saved files) to keep the app light. WebGPU is required.
+- Model and transcription moved to a Web Worker (no UI freeze); downloads retry on a dropped connection; screen stays on while working; storage marked persistent.
+- Turbo now loads fp16 encoder + q4 decoder first (the setup used by the official Transformers.js demo) and remembers whichever setup works.
