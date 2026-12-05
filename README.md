@@ -40,3 +40,4 @@ Settings > Pages > Deploy from branch > `main` / root. Open the Pages link in Ch
 - Small Whisper models are weak at Hindi and at rare medical terms; use the Claude cleanup step or the larger model.
 - Very long files need enough RAM to hold the decoded audio (about 230 MB per hour).
 - Model sizes: tiny ~40 MB, base ~80 MB, small ~250 MB, large-v3-turbo ~1.6 GB (WebGPU only, fp16).
+- Parakeet v2 (English) and v3 (European languages) are experimental engines via parakeet.js, about 2.5 GB, WebGPU only.
