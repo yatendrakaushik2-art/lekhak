@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Lekhak - Offline Audio to Text</title>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--ink:#1c1f1b;--mute:#6b7280;--acc:#14532d;--line:#e3e6df}
+@media(prefers-color-scheme:dark){:root{--bg:#121512;--card:#1b1f1a;--ink:#eef1ea;--mute:#9aa39a;--acc:#6ee7a0;--line:#2a2f29}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:16px env(safe-area-inset-right) 80px env(safe-area-inset-left)}
+main{max-width:640px;margin:0 auto;padding:0 12px}
+h1{font-size:22px;margin:8px 0 2px}
+.sub{color:var(--mute);font-size:13px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mute);margin:8px 0 4px}
+select,input[type=password],input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+button{padding:12px 16px;border-radius:10px;border:0;background:var(--acc);color:#fff;font-size:16px;font-weight:600}
+@media(prefers-color-scheme:dark){button{color:#08210f}}
+button.alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+button:disabled{opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row>*{flex:1 1 auto}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:22px;text-align:center;color:var(--mute)}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:10px}
+.bar>i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+#status{font-size:13px;color:var(--mute);margin-top:6px;min-height:18px}
+textarea{width:100%;min-height:220px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;resize:vertical}
+.pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--line);color:var(--mute)}
+.hist{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.hist:first-child{border-top:0}
+small{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Lekhak <span class="pill" id="net">...</span></h1>
+<div class="sub">Audio to text on your phone. Whisper runs offline after the first model download.</div>
+
+<div class="card">
+  <label for="model">Model</label>
+  <select id="model">
+    <option value="Xenova/whisper-tiny.en">Tiny English (40 MB, fastest)</option>
+    <option value="Xenova/whisper-base.en" selected>Base English (80 MB, balanced)</option>
+    <option value="Xenova/whisper-small.en">Small English (250 MB, best English)</option>
+    <option value="Xenova/whisper-small">Small multilingual (250 MB, Hindi etc.)</option>
+  </select>
+  <label for="lang">Language (multilingual model only)</label>
+  <select id="lang">
+    <option value="english">English</option>
+    <option value="hindi">Hindi</option>
+  </select>
+  <label for="file">Audio file</label>
+  <input type="file" id="file" accept="audio/*,video/*">
+  <div class="row"><button id="go">Transcribe</button><button id="stop" class="alt" disabled>Stop</button></div>
+  <div class="bar"><i id="prog"></i></div>
+  <div id="status"></div>
+</div>
+
+<div class="card">
+  <textarea id="out" placeholder="Transcript appears here"></textarea>
+  <div class="row">
+    <button class="alt" id="copy">Copy</button>
+    <button class="alt" id="save">Download .txt</button>
+    <button class="alt" id="keep">Save in app</button>
+  </div>
+</div>
+
+<div class="card">
+  <b>Clean with Claude</b> <small>(needs internet)</small>
+  <label for="key">Your Anthropic API key (stays on this phone only)</label>
+  <input type="password" id="key" placeholder="sk-ant-...">
+  <label for="task">What to do</label>
+  <select id="task">
+    <option value="clean">Fix punctuation, spelling and medical terms</option>
+    <option value="summary">Clean, then add a short summary</option>
+    <option value="notes">Turn into structured study notes</option>
+  </select>
+  <div class="row"><button id="claude">Clean with Claude</button></div>
+  <div id="cstatus" style="font-size:13px;color:var(--mute);margin-top:6px"></div>
+</div>
+
+<div class="card"><b>Saved transcripts</b><div id="hist"></div></div>
+</main>
+
+<script type="module">
+import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1";
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+
+const $ = id => document.getElementById(id);
+const ls = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}} };
+let asr = null, loadedModel = null, stopFlag = false;
+
+// settings
+$("key").value = ls.get("key","");
+$("key").onchange = () => ls.set("key", $("key").value.trim());
+$("model").value = ls.get("model", $("model").value);
+$("lang").value = ls.get("lang","english");
+$("model").onchange = () => ls.set("model", $("model").value);
+$("lang").onchange = () => ls.set("lang", $("lang").value);
+
+// net badge
+const net = () => { $("net").textContent = navigator.onLine ? "online" : "offline"; };
+addEventListener("online",net); addEventListener("offline",net); net();
+
+// service worker
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+
+function status(t){ $("status").textContent = t; }
+function prog(p){ $("prog").style.width = Math.round(p*100)+"%"; }
+
+async function getModel(id){
+  if (asr && loadedModel === id) return asr;
+  asr = null;
+  const device = navigator.gpu ? "webgpu" : "wasm";
+  status("Loading model (" + device + "). First time downloads it...");
+  const files = {};
+  const opts = {
+    device,
+    dtype: device === "webgpu" ? { encoder_model:"fp32", decoder_model_merged:"q4" } : "q8",
+    progress_callback: d => {
+      if (d.status === "progress" && d.file) { files[d.file] = d.progress; const v = Object.values(files); prog(v.reduce((a,b)=>a+b,0)/v.length/100); status("Downloading model " + Math.round(d.progress) + "%"); }
+    }
+  };
+  try { asr = await pipeline("automatic-speech-recognition", id, opts); }
+  catch(e){
+    if (device === "webgpu") { status("GPU failed, using CPU..."); asr = await pipeline("automatic-speech-recognition", id, { device:"wasm", dtype:"q8" }); }
+    else throw e;
+  }
+  loadedModel = id; prog(0);
+  return asr;
+}
+
+async function decode(file){
+  const buf = await file.arrayBuffer();
+  const ctx = new (window.AudioContext||window.webkitAudioContext)({ sampleRate:16000 });
+  const audio = await ctx.decodeAudioData(buf);
+  ctx.close();
+  if (audio.numberOfChannels === 1) return audio.getChannelData(0);
+  const a = audio.getChannelData(0), b = audio.getChannelData(1), out = new Float32Array(a.length);
+  for (let i=0;i<a.length;i++) out[i] = (a[i]+b[i])/2;
+  return out;
+}
+
+const SEG = 16000 * 300; // 5 minute slices
+$("go").onclick = async () => {
+  const f = $("file").files[0];
+  if (!f) { status("Pick an audio file first."); return; }
+  stopFlag = false; $("go").disabled = true; $("stop").disabled = false; $("out").value = "";
+  try {
+    const id = $("model").value;
+    const m = await getModel(id);
+    status("Reading audio...");
+    const pcm = await decode(f);
+    const segs = Math.ceil(pcm.length / SEG);
+    const multi = !id.endsWith(".en");
+    for (let s=0; s<segs && !stopFlag; s++) {
+      status("Transcribing part " + (s+1) + " of " + segs + "...");
+      const part = pcm.subarray(s*SEG, Math.min(pcm.length,(s+1)*SEG));
+      const o = { chunk_length_s:30, stride_length_s:5, return_timestamps:false };
+      if (multi) { o.language = $("lang").value; o.task = "transcribe"; }
+      const r = await m(part, o);
+      $("out").value += (s ? " " : "") + r.text.trim();
+      prog((s+1)/segs);
+    }
+    status(stopFlag ? "Stopped. Partial text kept." : "Done.");
+  } catch(e){ status("Error: " + (e.message||e)); }
+  $("go").disabled = false; $("stop").disabled = true;
+};
+$("stop").onclick = () => { stopFlag = true; status("Stopping after this part..."); };
+
+$("copy").onclick = async () => { try{ await navigator.clipboard.writeText($("out").value); status("Copied."); }catch{ $("out").select(); document.execCommand("copy"); status("Copied."); } };
+$("save").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([$("out").value],{type:"text/plain"}));
+  a.download = (($("file").files[0]?.name||"transcript").replace(/\.[^.]+$/,"")) + ".txt"; a.click();
+};
+
+// saved list
+function renderHist(){
+  const h = ls.get("hist",[]); const box = $("hist"); box.innerHTML = "";
+  if (!h.length) { box.innerHTML = "<small>Nothing saved yet.</small>"; return; }
+  h.forEach((x,i)=>{
+    const d = document.createElement("div"); d.className="hist";
+    const t = document.createElement("span"); t.textContent = x.name + " (" + x.date + ")";
+    const b = document.createElement("span");
+    const o = document.createElement("button"); o.className="alt"; o.textContent="Open"; o.onclick=()=>{ $("out").value = x.text; scrollTo(0,0); };
+    const r = document.createElement("button"); r.className="alt"; r.textContent="Delete"; r.style.marginLeft="6px"; r.onclick=()=>{ h.splice(i,1); ls.set("hist",h); renderHist(); };
+    b.append(o,r); d.append(t,b); box.append(d);
+  });
+}
+$("keep").onclick = () => {
+  const text = $("out").value.trim(); if (!text) return;
+  const h = ls.get("hist",[]);
+  h.unshift({ name: $("file").files[0]?.name || "Transcript", date: new Date().toLocaleString(), text });
+  ls.set("hist",h); renderHist(); status("Saved in app.");
+};
+renderHist();
+
+// Claude cleanup
+const PROMPTS = {
+  clean: "Fix punctuation, capitalisation, spelling and obvious speech-recognition errors in this transcript. Use correct medical terminology where the context is medical. Keep the speaker's words and meaning; do not add or remove content. Output only the corrected transcript.",
+  summary: "First give the corrected transcript (punctuation, spelling, medical terms fixed, nothing added or removed), then a heading 'Summary' with 5-8 short bullet points.",
+  notes: "Turn this transcript into concise structured study notes with headings and bullet points. Use correct medical terminology. Do not invent facts that are not in the transcript."
+};
+$("claude").onclick = async () => {
+  const text = $("out").value.trim(), key = $("key").value.trim();
+  if (!text) { $("cstatus").textContent = "No transcript yet."; return; }
+  if (!key) { $("cstatus").textContent = "Paste your API key first."; return; }
+  if (!navigator.onLine) { $("cstatus").textContent = "You are offline."; return; }
+  ls.set("key", key); $("claude").disabled = true; $("cstatus").textContent = "Sending to Claude...";
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method:"POST",
+      headers:{ "content-type":"application/json", "x-api-key":key, "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true" },
+      body: JSON.stringify({ model:"claude-haiku-5-5", max_tokens:8000, system:PROMPTS[$("task").value], messages:[{role:"user",content:text}] })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error?.message || r.status);
+    $("out").value = j.content.map(c=>c.text||"").join("");
+    $("cstatus").textContent = "Done. (Original is not kept, use Save in app first if you want it.)";
+  } catch(e){ $("cstatus").textContent = "Error: " + (e.message||e); }
+  $("claude").disabled = false;
+};
+</script>
+</body>
+</html>
