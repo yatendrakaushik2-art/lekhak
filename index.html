@@ -212,7 +212,7 @@ renderHist();
 
 // Claude cleanup
 const PROMPTS = {
-  clean: "Fix punctuation, capitalisation, spelling and obvious speech-recognition errors in this transcript. Use correct medical terminology where the context is medical. Keep the speaker's words and meaning; do not add or remove content. Output only the corrected transcript.",
+  clean: "This is a speech-recognition transcript of medical dictation (accented speech, mishearings, some parts may be missing). Fix punctuation, capitalisation and clear mishearings of medical terms, drug names and anatomy. Rules: (1) Do not invent, merge or reorder content, and never add findings, headings or words that are not in the text. (2) If a word, number or dose is unclear or you are not sure of the correction, keep the original wording and put [?] right after it. (3) Never change a number or dose unless it is clearly a mishearing of another number in the same text. (4) Where a sentence looks cut off or something obvious seems missing, write [missing?] at that spot. (5) Keep the speaker's section order. Output only the corrected transcript.",
   summary: "First give the corrected transcript (punctuation, spelling, medical terms fixed, nothing added or removed), then a heading 'Summary' with 5-8 short bullet points.",
   notes: "Turn this transcript into concise structured study notes with headings and bullet points. Use correct medical terminology. Do not invent facts that are not in the transcript."
 };
