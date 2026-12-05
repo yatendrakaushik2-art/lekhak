@@ -65,6 +65,7 @@ To release: raise `APP_VERSION` and `APP_DATE` in `index.html`, set `CACHE` in `
 
 ## Changelog
 
+- **v1.6** (6 Dec 2026): Cleanup keeps any word that already fits instead of swapping it for a likelier one, treats 'commas'/'commercial' as spoken commas, and never drops small words while fixing a phrase.
 - **v1.5** (6 Dec 2026): Cleanup applies spoken dictation commands (full stop, new paragraph, bold, underlined, brackets, slash), uses letter-by-letter spellings, keeps only self-corrected words, restores full names, flags fewer correct words, and marks contradicting negations (e.g. incompatible vs compatible) as `[check: ...]`.
 - **v1.4** (6 Dec 2026): Version label in the header. Fixed the model downloading again on every start: files now live in Cache Storage instead of parakeet.js's IndexedDB cache, which could not hold the 1.2 GB encoder; the service worker no longer deletes the model cache; old IndexedDB copy removed once.
 - **v1.3** (6 Dec 2026): Cleanup moved from Haiku to Sonnet 5.5; it fixes clear medical sound-alikes (marked `[was: ...]`) and flags unusual doses instead of leaving obvious errors as `[?]`.

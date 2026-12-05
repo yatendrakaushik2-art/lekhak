@@ -1,4 +1,4 @@
-const CACHE = "lekhak-v1.5"; // app files only; the model lives in "lekhak-models" and is never touched here
+const CACHE = "lekhak-v1.6"; // app files only; the model lives in "lekhak-models" and is never touched here
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg", "worker.js"];
 
 self.addEventListener("install", e => {
