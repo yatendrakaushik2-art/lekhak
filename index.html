@@ -46,6 +46,7 @@ small{color:var(--mute)}
     <option value="Xenova/whisper-base.en" selected>Base English (80 MB, balanced)</option>
     <option value="Xenova/whisper-small.en">Small English (250 MB, best English)</option>
     <option value="Xenova/whisper-small">Small multilingual (250 MB, Hindi etc.)</option>
+    <option value="onnx-community/whisper-large-v3-turbo">Large v3 Turbo multilingual (~1.6 GB, most accurate, needs WebGPU)</option>
   </select>
   <label for="lang">Language (multilingual model only)</label>
   <select id="lang">
@@ -126,18 +127,25 @@ async function getModel(id){
   const hi = $("qual").value === "high";
   status("Loading model (" + device + "). First time downloads it...");
   const files = {};
+  const big = id.includes("large");
+  if (big && device !== "webgpu") throw new Error("The large model needs WebGPU. Use Small instead.");
   const opts = {
     device,
-    dtype: device === "webgpu"
-      ? { encoder_model:"fp32", decoder_model_merged: hi ? "fp32" : "q4" }
-      : (hi ? "fp32" : "q8"),
+    dtype: big
+      ? { encoder_model:"fp16", decoder_model_merged:"fp16" }
+      : device === "webgpu"
+        ? { encoder_model:"fp32", decoder_model_merged: hi ? "fp32" : "q4" }
+        : (hi ? "fp32" : "q8"),
     progress_callback: d => {
       if (d.status === "progress" && d.file) { files[d.file] = d.progress; const v = Object.values(files); prog(v.reduce((a,b)=>a+b,0)/v.length/100); status("Downloading model " + Math.round(d.progress) + "%"); }
     }
   };
   try { asr = await pipeline("automatic-speech-recognition", id, opts); }
   catch(e){
-    if (device === "webgpu") { status("GPU failed, using CPU..."); asr = await pipeline("automatic-speech-recognition", id, { device:"wasm", dtype: hi ? "fp32" : "q8" }); }
+    if (big) {
+      status("fp16 failed, trying 4-bit decoder...");
+      asr = await pipeline("automatic-speech-recognition", id, { device:"webgpu", dtype:{ encoder_model:"fp32", decoder_model_merged:"q4" }, progress_callback: opts.progress_callback });
+    } else if (device === "webgpu") { status("GPU failed, using CPU..."); asr = await pipeline("automatic-speech-recognition", id, { device:"wasm", dtype: hi ? "fp32" : "q8" }); }
     else throw e;
   }
   loadedModel = id + $("qual").value; prog(0);
