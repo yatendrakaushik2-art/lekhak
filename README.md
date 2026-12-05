@@ -57,9 +57,16 @@ Settings > Pages > Deploy from branch > `main` / root. Open the Pages link in Ch
 - Drug names and doses can still be misheard; always check doses against the audio and use the Claude cleanup step.
 - Very long files need enough RAM to hold the decoded audio (about 230 MB per hour).
 
+## Versions
+
+The version shows next to the app title (for example `v1.4 · 6 Dec 2026`). If it still shows an older number after an update, reload the app once while online.
+
+To release: raise `APP_VERSION` and `APP_DATE` in `index.html`, set `CACHE` in `sw.js` to `lekhak-v<version>`, and add a changelog line.
+
 ## Changelog
 
-- 2026-12-06: Fixed the model downloading again on every start: files now live in Cache Storage instead of parakeet.js's IndexedDB cache, which could not hold the 1.2 GB encoder; the service worker no longer deletes the model cache; old IndexedDB copy removed once.
-- 2026-12-06: Cleanup moved from Haiku to Sonnet 5.5; it now fixes clear medical sound-alikes (marked `[was: ...]`) and flags unusual doses instead of leaving obvious errors as `[?]`.
-- 2026-12-06: Parakeet Ultra is now the only model. Removed Whisper Large v3 Turbo, Whisper Large v3 and Parakeet v2, the language picker, and (one time, on first open) every saved file and setting of those models.
-- Earlier: removed tiny/base/small Whisper; moved the model to a Web Worker; auto-retry downloads; screen wake lock; persistent storage.
+- **v1.4** (6 Dec 2026): Version label in the header. Fixed the model downloading again on every start: files now live in Cache Storage instead of parakeet.js's IndexedDB cache, which could not hold the 1.2 GB encoder; the service worker no longer deletes the model cache; old IndexedDB copy removed once.
+- **v1.3** (6 Dec 2026): Cleanup moved from Haiku to Sonnet 5.5; it fixes clear medical sound-alikes (marked `[was: ...]`) and flags unusual doses instead of leaving obvious errors as `[?]`.
+- **v1.2** (6 Dec 2026): Parakeet Ultra is now the only model. Removed Whisper Large v3 Turbo, Whisper Large v3 and Parakeet v2, the language picker, and (one time, on first open) every saved file and setting of those models.
+- **v1.1** (6 Dec 2026): Model moved to a Web Worker; auto-retry downloads; screen wake lock; persistent storage; removed tiny/base/small Whisper.
+- **v1.0** (6 Dec 2026): First release with Whisper in the browser and Clean with Claude.

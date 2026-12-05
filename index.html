@@ -36,7 +36,7 @@ small{color:var(--mute)}
 </head>
 <body>
 <main>
-<h1>Lekhak <span class="pill" id="net">...</span></h1>
+<h1>Lekhak <span class="pill" id="net">...</span> <span class="pill" id="ver"></span></h1>
 <div class="sub">Audio to text on your phone with Parakeet Ultra. Works offline after the first model download.</div>
 
 <div class="card">
@@ -76,6 +76,10 @@ small{color:var(--mute)}
 
 <script type="module">
 const $ = id => document.getElementById(id);
+// App version: raise this (and CACHE in sw.js) with every change, and add a line to the README changelog.
+const APP_VERSION = "1.4";
+const APP_DATE = "6 Dec 2026";
+$("ver").textContent = "v" + APP_VERSION + " · " + APP_DATE;
 const ls = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}} };
 let stopFlag = false, busy = false;
 
