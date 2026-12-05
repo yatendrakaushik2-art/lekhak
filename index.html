@@ -186,10 +186,12 @@ $("go").onclick = async () => {
       status("Transcribing part " + (s+1) + " of " + segs + "...");
       const part = pcm.subarray(s*SEG, Math.min(pcm.length,(s+1)*SEG));
       // Shorter overlapping windows and timestamp mode make Whisper skip less speech.
-      const o = { chunk_length_s:20, stride_length_s:6, return_timestamps:true };
+      const o = { chunk_length_s:20, stride_length_s:6, return_timestamps:true, no_repeat_ngram_size:5 };
       if (multi) { o.language = $("lang").value; o.task = "transcribe"; }
       const r = await m(part, o);
-      $("out").value += (s ? " " : "") + r.text.trim();
+      // Safety net: collapse a word stuck in a loop ("respiratory, respiratory, ...") to a single mention.
+      const clean = r.text.trim().replace(/\b([\w'-]+)(?:[,.\s]+\1\b){2,}/gi, "$1");
+      $("out").value += (s ? " " : "") + clean;
       prog((s+1)/segs);
     }
     status(stopFlag ? "Stopped. Partial text kept." : "Done.");
