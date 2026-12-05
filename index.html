@@ -157,9 +157,16 @@ async function decode(file){
   const ctx = new (window.AudioContext||window.webkitAudioContext)({ sampleRate:16000 });
   const audio = await ctx.decodeAudioData(buf);
   ctx.close();
-  if (audio.numberOfChannels === 1) return audio.getChannelData(0);
-  const a = audio.getChannelData(0), b = audio.getChannelData(1), out = new Float32Array(a.length);
-  for (let i=0;i<a.length;i++) out[i] = (a[i]+b[i])/2;
+  let out;
+  if (audio.numberOfChannels === 1) out = Float32Array.from(audio.getChannelData(0));
+  else {
+    const a = audio.getChannelData(0), b = audio.getChannelData(1);
+    out = new Float32Array(a.length);
+    for (let i=0;i<a.length;i++) out[i] = (a[i]+b[i])/2;
+  }
+  // Quiet recordings make Whisper skip words: scale the loudest peak to about 0.95.
+  let peak = 0; for (let i=0;i<out.length;i++){ const v = Math.abs(out[i]); if (v > peak) peak = v; }
+  if (peak > 0.001 && peak < 0.9) { const g = 0.95/peak; for (let i=0;i<out.length;i++) out[i] *= g; }
   return out;
 }
 
@@ -178,7 +185,8 @@ $("go").onclick = async () => {
     for (let s=0; s<segs && !stopFlag; s++) {
       status("Transcribing part " + (s+1) + " of " + segs + "...");
       const part = pcm.subarray(s*SEG, Math.min(pcm.length,(s+1)*SEG));
-      const o = { chunk_length_s:30, stride_length_s:5, return_timestamps:false };
+      // Shorter overlapping windows and timestamp mode make Whisper skip less speech.
+      const o = { chunk_length_s:20, stride_length_s:6, return_timestamps:true };
       if (multi) { o.language = $("lang").value; o.task = "transcribe"; }
       const r = await m(part, o);
       $("out").value += (s ? " " : "") + r.text.trim();
