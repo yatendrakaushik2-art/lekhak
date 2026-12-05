@@ -1,11 +1,25 @@
 # Lekhak
 
-Offline audio-to-text web app (PWA) for Android. Whisper runs fully on the phone through Transformers.js, so no audio ever leaves the device. An optional "Clean with Claude" step sends only the finished text to the Anthropic API when you are online.
+Offline audio-to-text web app (PWA) for Android. Speech recognition runs fully on the phone, so no audio ever leaves the device. An optional "Clean with Claude" step sends only the finished text to the Anthropic API when you are online.
+
+## Model
+
+One model only: **Parakeet Ultra**, moondream's further-trained version of NVIDIA Parakeet TDT 0.6B v3 (ONNX export: [`Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx`](https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx)), run with [parakeet.js](https://github.com/ysdede/parakeet.js) 1.4.4 on ONNX Runtime Web.
+
+Why this model: among open models that can run inside a phone browser, Parakeet is the most accurate on English, and the Ultra fine-tune beats the original v3. Larger open models (Qwen3-ASR 1.7B, Nemotron 3.5 Transcribe) need a server GPU or have no browser runtime.
+
+| Setup | Encoder | Decoder | Download | Used when |
+|---|---|---|---|---|
+| GPU (default) | `fp16/encoder-model.fp16.onnx` on WebGPU | `fp32/decoder_joint-model.onnx` on CPU | ~1.3 GB | WebGPU with `shader-f16` is available |
+| CPU (fallback) | `int8/encoder-model.int8.onnx` on WASM | same | ~0.7 GB | GPU setup missing or fails to start |
+
+The working setup is remembered (`localStorage` key `cfg:ultra`). If the GPU setup fails, its downloaded encoder is deleted before the CPU one is fetched.
+
+Language: English (plus 24 European languages). **No Hindi**: the odd Hindi word comes out garbled; use the Claude cleanup to fix it.
 
 ## Features
 
-- Transcribe audio or video files with Whisper Large v3 Turbo (Hindi + English), full Large v3, or the experimental Parakeet v2 (English)
-- Works offline after the first model download (model cached in the browser, app shell cached by a service worker)
+- Transcribe audio or video files offline after the first model download
 - Long files are processed in 5 minute slices with progress and a Stop button that keeps partial text
 - Copy, download as .txt, or save transcripts inside the app
 - Optional cleanup, summary or study notes through the Claude API (needs internet and your own API key)
@@ -14,17 +28,17 @@ Offline audio-to-text web app (PWA) for Android. Whisper runs fully on the phone
 
 | File | Purpose |
 |---|---|
-| `index.html` | UI and all app logic (module script) |
-| `worker.js` | Web Worker: loads the model and transcribes off the main thread, retries dropped downloads |
-| `sw.js` | Service worker: caches app shell and the Transformers.js library |
+| `index.html` | UI and all app logic (module script), one-time cleanup of old model files |
+| `worker.js` | Web Worker: downloads and starts Parakeet Ultra, transcribes off the main thread, retries dropped downloads |
+| `sw.js` | Service worker: caches the app shell and CDN libraries (model weights are not touched) |
 | `manifest.webmanifest` | Makes the app installable |
 | `icon.svg` | App icon |
 
 ## How it works
 
-1. `decode()` resamples the file to 16 kHz mono with `AudioContext`.
-2. `getModel()` loads `automatic-speech-recognition` from Hugging Face (WebGPU if available, otherwise WASM) and caches the weights in the browser Cache API.
-3. The audio is split into 5 minute slices, each transcribed with 30 s chunks and 5 s stride.
+1. `decode()` resamples the file to 16 kHz mono with `AudioContext` and normalises quiet recordings.
+2. The worker fetches the model files with parakeet.js `getModelFile` (cached in IndexedDB `parakeet-cache-db`) and builds the model with `fromUrls`.
+3. Each 5 minute slice goes through `transcribeLongAudio`.
 4. The cleanup button calls `POST /v1/messages` directly from the browser with the `anthropic-dangerous-direct-browser-access` header.
 
 ## Deploy (GitHub Pages)
@@ -38,13 +52,10 @@ Settings > Pages > Deploy from branch > `main` / root. Open the Pages link in Ch
 
 ## Limits
 
-- Whisper still mishears rare drug names and doses; always check doses against the audio and use the Claude cleanup step.
+- Drug names and doses can still be misheard; always check doses against the audio and use the Claude cleanup step.
 - Very long files need enough RAM to hold the decoded audio (about 230 MB per hour).
-- Model sizes: Large v3 Turbo ~1.6 GB (WebGPU, fp16), full Large v3 ~3.5 GB, Parakeet v2 ~2.5 GB.
-- Full Whisper large-v3 (~3.5 GB): fp32 encoder on WebGPU, int8 decoder on CPU, so it is the slowest option.
 
 ## Changelog
 
-- Removed the tiny, base and small models (and their saved files) to keep the app light. WebGPU is required.
-- Model and transcription moved to a Web Worker (no UI freeze); downloads retry on a dropped connection; screen stays on while working; storage marked persistent.
-- Turbo now loads fp16 encoder + q4 decoder first (the setup used by the official Transformers.js demo) and remembers whichever setup works.
+- 2026-12-06: Parakeet Ultra is now the only model. Removed Whisper Large v3 Turbo, Whisper Large v3 and Parakeet v2, the language picker, and (one time, on first open) every saved file and setting of those models.
+- Earlier: removed tiny/base/small Whisper; moved the model to a Web Worker; auto-retry downloads; screen wake lock; persistent storage.

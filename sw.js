@@ -1,4 +1,4 @@
-const CACHE = "lekhak-v3";
+const CACHE = "lekhak-v4";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg", "worker.js"];
 
 self.addEventListener("install", e => {
@@ -10,7 +10,7 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.hostname === "api.anthropic.com") return;
-  // Model weights are cached by transformers.js itself.
+  // Model weights are cached in IndexedDB by parakeet.js itself.
   if (u.hostname.includes("huggingface.co") || u.hostname.includes("hf.co")) return;
   const sameOrigin = u.origin === location.origin;
   const cacheable = sameOrigin || u.hostname.includes("jsdelivr");

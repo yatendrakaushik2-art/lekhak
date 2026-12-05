@@ -37,20 +37,10 @@ small{color:var(--mute)}
 <body>
 <main>
 <h1>Lekhak <span class="pill" id="net">...</span></h1>
-<div class="sub">Audio to text on your phone. Whisper runs offline after the first model download.</div>
+<div class="sub">Audio to text on your phone with Parakeet Ultra. Works offline after the first model download.</div>
 
 <div class="card">
-  <label for="model">Model</label>
-  <select id="model">
-    <option value="onnx-community/whisper-large-v3-turbo" selected>Whisper Large v3 Turbo (~1.6 GB, Hindi + English, recommended)</option>
-    <option value="Xenova/whisper-large-v3">Whisper Large v3 full (~3.5 GB, slowest)</option>
-    <option value="parakeet:istupakov/parakeet-tdt-0.6b-v2-onnx">Parakeet v2 English (~2.5 GB, experimental)</option>
-  </select>
-  <label for="lang">Language (Whisper models)</label>
-  <select id="lang">
-    <option value="english">English</option>
-    <option value="hindi">Hindi</option>
-  </select>
+  <div><span class="pill">Model: Parakeet Ultra (English, ~1.3 GB)</span></div>
   <label for="file">Audio file</label>
   <input type="file" id="file" accept="audio/*,video/*">
   <div class="row"><button id="go">Transcribe</button><button id="stop" class="alt" disabled>Stop</button></div>
@@ -92,11 +82,6 @@ let stopFlag = false, busy = false;
 // settings
 $("key").value = ls.get("key","");
 $("key").onchange = () => ls.set("key", $("key").value.trim());
-$("model").value = ls.get("model", $("model").value);
-if (!$("model").value) $("model").selectedIndex = 0;
-$("lang").value = ls.get("lang","english");
-$("model").onchange = () => ls.set("model", $("model").value);
-$("lang").onchange = () => ls.set("lang", $("lang").value);
 
 // net badge
 const net = () => { $("net").textContent = navigator.onLine ? "online" : "offline"; };
@@ -106,19 +91,35 @@ addEventListener("online",net); addEventListener("offline",net); net();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 
 
-// One-time cleanup: delete saved files of the removed small models so the app stays light.
+// One-time cleanup: Parakeet Ultra is now the only model, so delete every saved file
+// of the old models (all Whisper models and Parakeet v2) and their old settings.
+const KEEP = "hf-Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx-";
 (async () => {
+  if (ls.get("cleaned2", false)) return;
   try {
-    if (ls.get("cleaned1", false) || !window.caches) return;
-    for (const name of await caches.keys()) {
-      if (!name.startsWith("transformers")) continue;
-      const c = await caches.open(name);
-      for (const req of await c.keys()) {
-        if (/whisper-(tiny|base|small)/.test(req.url)) await c.delete(req);
-      }
+    if (window.caches) for (const name of await caches.keys()) {
+      if (name.startsWith("transformers")) await caches.delete(name); // all Whisper files
     }
-    ls.set("cleaned1", true);
   } catch {}
+  try {
+    await new Promise(res => {
+      const req = indexedDB.open("parakeet-cache-db", 1);
+      req.onerror = () => res();
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("file-store")) { db.close(); return res(); }
+        const tx = db.transaction("file-store", "readwrite");
+        tx.objectStore("file-store").openCursor().onsuccess = ev => {
+          const c = ev.target.result; if (!c) return;
+          if (!String(c.key).startsWith(KEEP)) c.delete(); // Parakeet v2 files
+          c.continue();
+        };
+        tx.oncomplete = tx.onerror = () => { db.close(); res(); };
+      };
+    });
+  } catch {}
+  for (const k of Object.keys(localStorage)) if (k.startsWith("cfg:") || k === "model" || k === "lang" || k === "cleaned1") localStorage.removeItem(k);
+  ls.set("cleaned2", true);
 })();
 
 function status(t){ $("status").textContent = t; }
@@ -171,7 +172,7 @@ async function decode(file){
     out = new Float32Array(a.length);
     for (let i=0;i<a.length;i++) out[i] = (a[i]+b[i])/2;
   }
-  // Quiet recordings make Whisper skip words: scale the loudest peak to about 0.95.
+  // Quiet recordings make the model skip words: scale the loudest peak to about 0.95.
   let peak = 0; for (let i=0;i<out.length;i++){ const v = Math.abs(out[i]); if (v > peak) peak = v; }
   if (peak > 0.001 && peak < 0.9) { const g = 0.95/peak; for (let i=0;i<out.length;i++) out[i] *= g; }
   return out;
@@ -185,10 +186,9 @@ $("go").onclick = async () => {
   busy = true; stopFlag = false; $("go").disabled = true; $("stop").disabled = false; $("out").value = "";
   awake(true);
   try {
-    const id = $("model").value;
     status("Loading model. The first time it has to download...");
-    const loaded = await call({ type:"load", id, cfg: ls.get("cfg:"+id, 0) });
-    ls.set("cfg:"+id, loaded.cfg);
+    const loaded = await call({ type:"load", cfg: ls.get("cfg:ultra", 0) });
+    ls.set("cfg:ultra", loaded.cfg);
     prog(0); status("Reading audio...");
     const pcm = await decode(f);
     if (!pcm.length) throw new Error("This file has no audio.");
@@ -196,7 +196,7 @@ $("go").onclick = async () => {
     for (let s=0; s<segs && !stopFlag; s++) {
       status("Transcribing part " + (s+1) + " of " + segs + "...");
       const part = pcm.slice(s*SEG, Math.min(pcm.length,(s+1)*SEG));
-      const r = await call({ type:"run", pcm: part, opts:{ language: $("lang").value } }, [part.buffer]);
+      const r = await call({ type:"run", pcm: part }, [part.buffer]);
       // Safety net: collapse a word stuck in a loop ("respiratory, respiratory, ...") to a single mention.
       const clean = r.text.trim().replace(/\b([\w'-]+)(?:[,.\s]+\1\b){2,}/gi, "$1");
       $("out").value += (s && clean ? " " : "") + clean;
