@@ -52,6 +52,11 @@ small{color:var(--mute)}
     <option value="english">English</option>
     <option value="hindi">Hindi</option>
   </select>
+  <label for="qual">Accuracy</label>
+  <select id="qual">
+    <option value="high" selected>High (full precision, bigger download, slower)</option>
+    <option value="fast">Fast (compressed, may drop words)</option>
+  </select>
   <label for="file">Audio file</label>
   <input type="file" id="file" accept="audio/*,video/*">
   <div class="row"><button id="go">Transcribe</button><button id="stop" class="alt" disabled>Stop</button></div>
@@ -99,6 +104,8 @@ $("key").value = ls.get("key","");
 $("key").onchange = () => ls.set("key", $("key").value.trim());
 $("model").value = ls.get("model", $("model").value);
 $("lang").value = ls.get("lang","english");
+$("qual").value = ls.get("qual","high");
+$("qual").onchange = () => { ls.set("qual", $("qual").value); asr = null; };
 $("model").onchange = () => ls.set("model", $("model").value);
 $("lang").onchange = () => ls.set("lang", $("lang").value);
 
@@ -113,24 +120,27 @@ function status(t){ $("status").textContent = t; }
 function prog(p){ $("prog").style.width = Math.round(p*100)+"%"; }
 
 async function getModel(id){
-  if (asr && loadedModel === id) return asr;
+  if (asr && loadedModel === id + $("qual").value) return asr;
   asr = null;
   const device = navigator.gpu ? "webgpu" : "wasm";
+  const hi = $("qual").value === "high";
   status("Loading model (" + device + "). First time downloads it...");
   const files = {};
   const opts = {
     device,
-    dtype: device === "webgpu" ? { encoder_model:"fp32", decoder_model_merged:"q4" } : "q8",
+    dtype: device === "webgpu"
+      ? { encoder_model:"fp32", decoder_model_merged: hi ? "fp32" : "q4" }
+      : (hi ? "fp32" : "q8"),
     progress_callback: d => {
       if (d.status === "progress" && d.file) { files[d.file] = d.progress; const v = Object.values(files); prog(v.reduce((a,b)=>a+b,0)/v.length/100); status("Downloading model " + Math.round(d.progress) + "%"); }
     }
   };
   try { asr = await pipeline("automatic-speech-recognition", id, opts); }
   catch(e){
-    if (device === "webgpu") { status("GPU failed, using CPU..."); asr = await pipeline("automatic-speech-recognition", id, { device:"wasm", dtype:"q8" }); }
+    if (device === "webgpu") { status("GPU failed, using CPU..."); asr = await pipeline("automatic-speech-recognition", id, { device:"wasm", dtype: hi ? "fp32" : "q8" }); }
     else throw e;
   }
-  loadedModel = id; prog(0);
+  loadedModel = id + $("qual").value; prog(0);
   return asr;
 }
 

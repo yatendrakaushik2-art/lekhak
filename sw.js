@@ -1,5 +1,5 @@
-const CACHE = "lekhak-v1";
-const SHELL = ["./", "index.html", "manifest.webmanifest"];
+const CACHE = "lekhak-v2";
+const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -10,12 +10,16 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.hostname === "api.anthropic.com") return;
-  // Hugging Face model files are cached by transformers.js itself. Cache app shell and the library (jsdelivr, onnxruntime wasm).
+  // Model weights are cached by transformers.js itself.
   if (u.hostname.includes("huggingface.co") || u.hostname.includes("hf.co")) return;
-  e.respondWith(
-    caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
-      if (res.ok && (u.origin === location.origin || u.hostname.includes("jsdelivr"))) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
-      return res;
-    }).catch(() => caches.match("index.html")))
-  );
+  const sameOrigin = u.origin === location.origin;
+  const cacheable = sameOrigin || u.hostname.includes("jsdelivr");
+  const store = res => { if (res.ok && cacheable) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return res; };
+  if (sameOrigin) {
+    // App files: network first so updates show up, cache when offline.
+    e.respondWith(fetch(e.request).then(store).catch(() => caches.match(e.request).then(h => h || caches.match("index.html"))));
+  } else {
+    // Library files are versioned: cache first.
+    e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(store)));
+  }
 });
