@@ -42,22 +42,16 @@ small{color:var(--mute)}
 <div class="card">
   <label for="model">Model</label>
   <select id="model">
-    <option value="Xenova/whisper-tiny.en">Tiny English (40 MB, fastest)</option>
-    <option value="Xenova/whisper-base.en" selected>Base English (80 MB, balanced)</option>
-    <option value="Xenova/whisper-small.en">Small English (250 MB, best English)</option>
-    <option value="Xenova/whisper-small">Small multilingual (250 MB, Hindi etc.)</option>
-    <option value="onnx-community/whisper-large-v3-turbo">Large v3 Turbo multilingual (~1.6 GB, most accurate, needs WebGPU)</option>
-    <option value="Xenova/whisper-large-v3">Large v3 full multilingual (~3.5 GB, slowest, needs WebGPU)</option>
-    <option value="parakeet:istupakov/parakeet-tdt-0.6b-v2-onnx">Parakeet v2 English (~2.5 GB, experimental, needs WebGPU)</option>
-    <option value="parakeet:parakeet-tdt-0.6b-v3">Parakeet v3 European languages (~2.5 GB, experimental, needs WebGPU)</option>
+    <option value="onnx-community/whisper-large-v3-turbo" selected>Whisper Large v3 Turbo (~1.6 GB, Hindi + English, recommended)</option>
+    <option value="Xenova/whisper-large-v3">Whisper Large v3 full (~3.5 GB, slowest)</option>
+    <option value="parakeet:istupakov/parakeet-tdt-0.6b-v2-onnx">Parakeet v2 English (~2.5 GB, experimental)</option>
   </select>
-  <label for="lang">Language (multilingual model only)</label>
+  <label for="lang">Language (Whisper models)</label>
   <select id="lang">
     <option value="english">English</option>
     <option value="hindi">Hindi</option>
   </select>
-  <label for="qual">Accuracy</label>
-  <select id="qual">
+  <select id="qual" hidden>
     <option value="high" selected>High (full precision, bigger download, slower)</option>
     <option value="fast">Fast (compressed, may drop words)</option>
   </select>
@@ -110,6 +104,7 @@ let asr = null, loadedModel = null, stopFlag = false;
 $("key").value = ls.get("key","");
 $("key").onchange = () => ls.set("key", $("key").value.trim());
 $("model").value = ls.get("model", $("model").value);
+if (!$("model").value) $("model").selectedIndex = 0;
 $("lang").value = ls.get("lang","english");
 $("qual").value = ls.get("qual","high");
 $("qual").onchange = () => { ls.set("qual", $("qual").value); asr = null; };
@@ -122,6 +117,22 @@ addEventListener("online",net); addEventListener("offline",net); net();
 
 // service worker
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+
+
+// One-time cleanup: delete saved files of the removed small models so the app stays light.
+(async () => {
+  try {
+    if (ls.get("cleaned1", false) || !window.caches) return;
+    for (const name of await caches.keys()) {
+      if (!name.startsWith("transformers")) continue;
+      const c = await caches.open(name);
+      for (const req of await c.keys()) {
+        if (/whisper-(tiny|base|small)/.test(req.url)) await c.delete(req);
+      }
+    }
+    ls.set("cleaned1", true);
+  } catch {}
+})();
 
 function status(t){ $("status").textContent = t; }
 function prog(p){ $("prog").style.width = Math.round(p*100)+"%"; }

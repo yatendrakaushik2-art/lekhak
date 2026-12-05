@@ -4,7 +4,7 @@ Offline audio-to-text web app (PWA) for Android. Whisper runs fully on the phone
 
 ## Features
 
-- Transcribe audio or video files with Whisper (tiny, base, small, English or multilingual incl. Hindi)
+- Transcribe audio or video files with Whisper Large v3 Turbo (Hindi + English), full Large v3, or the experimental Parakeet v2 (English)
 - Works offline after the first model download (model cached in the browser, app shell cached by a service worker)
 - Long files are processed in 5 minute slices with progress and a Stop button that keeps partial text
 - Copy, download as .txt, or save transcripts inside the app
@@ -37,8 +37,11 @@ Settings > Pages > Deploy from branch > `main` / root. Open the Pages link in Ch
 
 ## Limits
 
-- Small Whisper models are weak at Hindi and at rare medical terms; use the Claude cleanup step or the larger model.
+- Whisper still mishears rare drug names and doses; always check doses against the audio and use the Claude cleanup step.
 - Very long files need enough RAM to hold the decoded audio (about 230 MB per hour).
-- Model sizes: tiny ~40 MB, base ~80 MB, small ~250 MB, large-v3-turbo ~1.6 GB (WebGPU only, fp16).
-- Parakeet v2 (English) and v3 (European languages) are experimental engines via parakeet.js, about 2.5 GB, WebGPU only.
+- Model sizes: Large v3 Turbo ~1.6 GB (WebGPU, fp16), full Large v3 ~3.5 GB, Parakeet v2 ~2.5 GB.
 - Full Whisper large-v3 (~3.5 GB): fp32 encoder on WebGPU, int8 decoder on CPU, so it is the slowest option.
+
+## Changelog
+
+- Removed the tiny, base and small models (and their saved files) to keep the app light. WebGPU is required.
