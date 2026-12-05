@@ -3,8 +3,10 @@
 //
 // Model: moondream's Parakeet Ultra (a further-trained NVIDIA Parakeet TDT 0.6B v3),
 // ONNX export by Olicorne. Runtime: parakeet.js (ONNX Runtime Web).
-// Files are cached in IndexedDB by parakeet.js, so after the first download it works offline.
-import { fromUrls, getModelFile } from "https://cdn.jsdelivr.net/npm/parakeet.js@1.4.4/+esm";
+// Model files are saved in the browser's Cache Storage ("lekhak-models"), so after the first
+// download they load from the phone, also offline. (parakeet.js's own IndexedDB cache could not
+// hold the 1.2 GB encoder reliably, which made the app download it again on every start.)
+import { fromUrls } from "https://cdn.jsdelivr.net/npm/parakeet.js@1.4.4/+esm";
 
 const REPO = "Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx";
 
@@ -48,12 +50,44 @@ function makeProgress() {
   };
 }
 
-const get = (sub, file, progress) => withRetry(() => getModelFile(REPO, file, { subfolder: sub, progress }));
-// Some exports keep weights in a ".data" file next to the graph; a missing one just means "not needed".
-const getOptional = async (sub, file, progress) => {
-  try { return await get(sub, file, progress); }
-  catch (e) { if (/40[34]/.test(msgOf(e))) return null; throw e; }
-};
+const MODEL_CACHE = "lekhak-models";
+const urlOf = (sub, file) => "https://huggingface.co/" + REPO + "/resolve/main/" + (sub ? sub + "/" : "") + file;
+let downloaded = false; // true if anything had to come from the internet during this load
+
+// Returns a blob URL for a model file: from the phone's cache if saved, otherwise downloaded
+// straight into the cache (streamed, so the phone never holds two copies) and then read back.
+// optional: a file the repo does not have returns null, and that answer is cached too,
+// so a later offline start does not need the internet to find out again.
+async function getFile(sub, file, progress, optional) {
+  const url = urlOf(sub, file), cache = await caches.open(MODEL_CACHE);
+  let hit = await cache.match(url);
+  if (!hit) {
+    downloaded = true;
+    await withRetry(async () => {
+      const res = await fetch(url);
+      if (!res.ok) {
+        if (optional && (res.status === 404 || res.status === 403)) {
+          await cache.put(url, new Response("", { headers: { "x-lekhak-missing": "1" } }));
+          return;
+        }
+        throw new Error("Download failed for " + file + ": " + res.status);
+      }
+      const total = +res.headers.get("content-length") || 0;
+      let loaded = 0;
+      const count = new TransformStream({ transform(chunk, ctrl) {
+        loaded += chunk.length; progress({ file, loaded, total }); ctrl.enqueue(chunk);
+      } });
+      // cache.put only stores the file once the whole download finished, so a cut-off file is never saved.
+      await cache.put(url, new Response(res.body.pipeThrough(count), { headers: { "content-type": "application/octet-stream" } }));
+    });
+    hit = await cache.match(url);
+    if (!hit) throw new Error("Could not save " + file + " on this phone. Check free storage.");
+  }
+  if (hit.headers.get("x-lekhak-missing")) return null;
+  return URL.createObjectURL(await hit.blob());
+}
+const get = (sub, file, progress) => getFile(sub, file, progress, false);
+const getOptional = (sub, file, progress) => getFile(sub, file, progress, true);
 
 async function gpuHasF16() {
   try { const a = await self.navigator.gpu?.requestAdapter(); return !!a && a.features.has("shader-f16"); }
@@ -79,22 +113,12 @@ async function loadSetup(s) {
 }
 
 // Removes a downloaded encoder this phone cannot use, so it does not sit in storage.
-function forget(s) {
-  return new Promise(res => {
-    const req = indexedDB.open("parakeet-cache-db", 1);
-    req.onerror = () => res();
-    req.onsuccess = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains("file-store")) { db.close(); return res(); }
-      const tx = db.transaction("file-store", "readwrite"), st = tx.objectStore("file-store");
-      st.openCursor().onsuccess = ev => {
-        const c = ev.target.result; if (!c) return;
-        if (String(c.key).includes("-" + s.sub + "-" + s.file)) c.delete();
-        c.continue();
-      };
-      tx.oncomplete = tx.onerror = () => { db.close(); res(); };
-    };
-  });
+async function forget(s) {
+  try {
+    const cache = await caches.open(MODEL_CACHE);
+    await cache.delete(urlOf(s.sub, s.file));
+    await cache.delete(urlOf(s.sub, s.file + ".data"));
+  } catch {}
 }
 
 async function load(cfgIdx) {
@@ -107,8 +131,10 @@ async function load(cfgIdx) {
   for (const i of order) {
     const s = SETUPS[i];
     try {
-      say("Loading Parakeet Ultra (" + s.name + "). The first time it downloads the model, please keep the screen on...");
+      say("Loading Parakeet Ultra (" + s.name + ") from this phone...");
+      downloaded = false;
       model = await loadSetup(s);
+      if (downloaded) say("Model downloaded and saved. Next time it loads from the phone.");
       curCfg = i;
       return i;
     } catch (e) {

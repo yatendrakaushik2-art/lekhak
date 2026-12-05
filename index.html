@@ -125,6 +125,10 @@ const KEEP = "hf-Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx-";
 function status(t){ $("status").textContent = t; }
 function prog(p){ $("prog").style.width = Math.round(p*100)+"%"; }
 
+// One-time cleanup: models are now saved in Cache Storage ("lekhak-models"), so the old
+// parakeet.js IndexedDB copy is a duplicate and is removed.
+if (!ls.get("cleaned3", false)) { try { indexedDB.deleteDatabase("parakeet-cache-db"); } catch {} ls.set("cleaned3", true); }
+
 // Ask the browser not to evict the saved model when storage runs low.
 try { navigator.storage?.persist?.().catch(()=>{}); } catch {}
 

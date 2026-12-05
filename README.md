@@ -13,6 +13,8 @@ Why this model: among open models that can run inside a phone browser, Parakeet 
 | GPU (default) | `fp16/encoder-model.fp16.onnx` on WebGPU | `fp32/decoder_joint-model.onnx` on CPU | ~1.3 GB | WebGPU with `shader-f16` is available |
 | CPU (fallback) | `int8/encoder-model.int8.onnx` on WASM | same | ~0.7 GB | GPU setup missing or fails to start |
 
+Model files are saved in Cache Storage (`lekhak-models`) by `worker.js`: each file is streamed straight into the cache, read back as a blob URL, and only re-downloaded if it is missing. A file the repo does not have is remembered as missing, so an offline start needs no network. The service worker never deletes `lekhak-models`.
+
 The working setup is remembered (`localStorage` key `cfg:ultra`). If the GPU setup fails, its downloaded encoder is deleted before the CPU one is fetched.
 
 Language: English (plus 24 European languages). **No Hindi**: the odd Hindi word comes out garbled; use the Claude cleanup to fix it.
@@ -37,7 +39,7 @@ Language: English (plus 24 European languages). **No Hindi**: the odd Hindi word
 ## How it works
 
 1. `decode()` resamples the file to 16 kHz mono with `AudioContext` and normalises quiet recordings.
-2. The worker fetches the model files with parakeet.js `getModelFile` (cached in IndexedDB `parakeet-cache-db`) and builds the model with `fromUrls`.
+2. The worker loads the model files from Cache Storage (downloading them the first time) and builds the model with parakeet.js `fromUrls`.
 3. Each 5 minute slice goes through `transcribeLongAudio`.
 4. The cleanup button calls `POST /v1/messages` directly from the browser with the `anthropic-dangerous-direct-browser-access` header.
 
@@ -57,6 +59,7 @@ Settings > Pages > Deploy from branch > `main` / root. Open the Pages link in Ch
 
 ## Changelog
 
+- 2026-12-06: Fixed the model downloading again on every start: files now live in Cache Storage instead of parakeet.js's IndexedDB cache, which could not hold the 1.2 GB encoder; the service worker no longer deletes the model cache; old IndexedDB copy removed once.
 - 2026-12-06: Cleanup moved from Haiku to Sonnet 5.5; it now fixes clear medical sound-alikes (marked `[was: ...]`) and flags unusual doses instead of leaving obvious errors as `[?]`.
 - 2026-12-06: Parakeet Ultra is now the only model. Removed Whisper Large v3 Turbo, Whisper Large v3 and Parakeet v2, the language picker, and (one time, on first open) every saved file and setting of those models.
 - Earlier: removed tiny/base/small Whisper; moved the model to a Web Worker; auto-retry downloads; screen wake lock; persistent storage.
